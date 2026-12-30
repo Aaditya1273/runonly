@@ -1,0 +1,14 @@
+{
+  "name": "runonly",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run only the tests a pull request can break. Shadow mode first: the full suite still runs, the PR comment shows what would have run and whether any failure fell outside it.",
+  "license": "MIT",
+  "main": "src/select.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

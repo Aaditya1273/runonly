@@ -1,0 +1,28 @@
+name: "runonly"
+description: "Run only the tests a pull request can break. Shadow mode: nothing is skipped; the PR comment shows what would have run and whether every failure fell inside it."
+inputs:
+  github-token:
+    description: Token used only to post the PR comment.
+    default: ${{ github.token }}
+  base:
+    description: Base commit or ref to diff against. Defaults to the pull request base.
+    required: false
+  results:
+    description: JUnit XML file or directory from the full run. Default searches the workspace.
+    default: auto
+  comment:
+    description: Post the PR comment ("true"/"false").
+    default: "true"
+outputs:
+  mode:
+    description: select, full, or none
+  count:
+    description: number of test files the selection would run
+  total:
+    description: number of test files in the repo
+  files:
+    description: space-separated test files the selection would run
+runs:
+  using: node20
+  main: src/main.js
+  post: src/post.js
