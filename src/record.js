@@ -40,6 +40,8 @@ function comment(rec) {
     L.push(rec.missed.length
       ? `**Parity broken:** ${rec.missed.length} failing test file${rec.missed.length > 1 ? "s" : ""} outside the selection: ${rec.missed.join(", ")}`
       : `Full run: ${rec.failed.length} failing test file${rec.failed.length > 1 ? "s" : ""}, ${inside} of ${rec.failed.length} inside the selection. Parity holds.`);
+    // Every test the diff can reach through imports is already in the selection, so a failure outside it is one of two things.
+    if (rec.missed.length) L.push("No import path leads from the changed files to these, so either the test is flaky or it depends on something the import graph does not see (dynamic import, fixture, generated code, database state). If the same file also fails on the base branch, it is a flake and parity holds.");
     if (rec.unmatched.length) L.push(`${rec.unmatched.length} failing suite${rec.unmatched.length > 1 ? "s" : ""} could not be mapped to a file: ${rec.unmatched.slice(0, 5).join(", ")}`);
   }
   if (rec.mode === "select" && rec.selected.length) {

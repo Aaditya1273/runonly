@@ -27,7 +27,7 @@ The post step runs after your tests finish and finds the JUnit file on its own. 
 Then one of:
 
 - **Parity holds.** Every failing test file was inside the selection.
-- **Parity broken:** names the failing files the selection would have skipped.
+- **Parity broken:** names the failing files the selection would have skipped, and says what that means: no import path leads to them from the diff, so either a flaky test or a dependency the graph cannot see. A file that also fails on the base branch is a flake.
 - **No test reaches this change.** The diff touches code no test file imports.
 - **Full run kept:** a lockfile, CI config, or test config changed, so everything runs.
 
