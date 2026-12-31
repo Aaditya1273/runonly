@@ -1,5 +1,5 @@
 /**
- * graph.js — file-level dependency graph for JS/TS and Python repos.
+ * graph.js — file-level dependency graph for JS/TS, Python and Go repos.
  *
  * Walks the checkout, reads every import, builds the reverse graph
  * (file -> files that import it), and marks test files and "global" files
@@ -14,20 +14,24 @@ const path = require("path");
 
 const JS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 const PY = [".py"];
+const GO = ".go"; // Go is package-level: every file in a directory depends on its non-test siblings
 const SKIP = /(^|\/)(node_modules|\.git|dist|build|out|\.next|coverage|vendor|__pycache__|\.venv|venv|target)(\/|$)/;
-const TEST = /(^|\/)(tests?|__tests__|spec|e2e|integration)(\/|$)|\.(test|spec|e2e)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.py$|(^|\/)conftest\.py$/;
-const GLOBAL = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|tsconfig[^/]*\.json|vitest\.config\.[^/]+|jest\.config\.[^/]+|pytest\.ini|tox\.ini|\.github\/workflows\/.*|Dockerfile[^/]*|turbo\.json|nx\.json|babel\.config\.[^/]+|\.eslintrc[^/]*|\.env[^/]*)$/;
+const TEST = /(^|\/)(tests?|__tests__|spec|e2e|integration)(\/|$)|\.(test|spec|e2e)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.py$|(^|\/)conftest\.py$|_test\.go$/;
+const GLOBAL = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|tsconfig[^/]*\.json|vitest\.config\.[^/]+|jest\.config\.[^/]+|pytest\.ini|tox\.ini|\.github\/workflows\/.*|Dockerfile[^/]*|turbo\.json|nx\.json|babel\.config\.[^/]+|\.eslintrc[^/]*|\.env[^/]*|go\.mod|go\.sum|go\.work(\.sum)?)$/;
 const IMP_JS = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 const IMP_PY_FROM = /^\s*from\s+(\.+)?([\w.]*)\s+import\s+\(?([^\n)]*)/gm;
 const IMP_PY = /^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm;
+const IMP_GO = /^import\s*(?:\(([^)]*)\)|(?:\w+\s+|\.\s+|_\s+)?"([^"]+)")/gm;
 
 const isJs = (p) => JS.some((e) => p.endsWith(e));
-const isCode = (p) => isJs(p) || p.endsWith(".py");
+const isGo = (p) => p.endsWith(GO) && !/(^|\/)testdata\//.test(p);
+const isCode = (p) => isJs(p) || p.endsWith(".py") || isGo(p);
 
 function walk(root) {
   const files = [];
   const pkgmap = new Map(); // workspace package name -> dir
   const pkgdirs = new Set();
+  const gomods = []; // [module path, dir], longest path first
   (function rec(dir) {
     const rel = path.relative(root, dir).split(path.sep).join("/");
     if (rel && SKIP.test(rel + "/")) return;
@@ -40,17 +44,22 @@ function walk(root) {
         if (n) pkgmap.set(n, rel);
       } catch { /* unreadable manifest: still a package dir */ }
     }
+    if (ents.some((e) => e.name === "go.mod")) {
+      const m = /^module\s+(\S+)/m.exec(fs.readFileSync(path.join(dir, "go.mod"), "utf8"));
+      if (m) gomods.push([m[1], rel]);
+    }
     for (const e of ents) {
       const p = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) rec(path.join(dir, e.name));
       else if (isCode(p)) files.push(p);
     }
   })(root);
-  return { files, pkgmap, pkgdirs };
+  gomods.sort((a, b) => b[0].length - a[0].length);
+  return { files, pkgmap, pkgdirs, gomods };
 }
 
 function buildGraph(root) {
-  const { files, pkgmap, pkgdirs } = walk(root);
+  const { files, pkgmap, pkgdirs, gomods } = walk(root);
   const fileset = new Set(files);
   const pyroots = new Set([""]);
   for (const p of files) {
@@ -113,6 +122,18 @@ function buildGraph(root) {
     return null;
   }
 
+  const godirs = new Map(); // dir -> non-test .go files (the package)
+  for (const p of files) if (isGo(p) && !p.endsWith("_test.go")) { const d = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""; (godirs.get(d) || godirs.set(d, []).get(d)).push(p); }
+  function resolveGo(spec) {
+    for (const [mod, dir] of gomods) {
+      if (spec === mod || spec.startsWith(mod + "/")) {
+        const rest = spec.slice(mod.length).replace(/^\/+/, "");
+        return godirs.get(dir && rest ? `${dir}/${rest}` : dir || rest) || null;
+      }
+    }
+    return null;
+  }
+
   const rev = new Map(); // file -> Set(files importing it)
   const add = (to, from) => { if (to && to !== from) (rev.get(to) || rev.set(to, new Set()).get(to)).add(from); };
   for (const p of files) {
@@ -120,6 +141,13 @@ function buildGraph(root) {
     try { t = fs.readFileSync(path.join(root, p), "utf8"); } catch { continue; }
     if (isJs(p)) {
       for (const m of t.matchAll(IMP_JS)) add(resolveJs(p, m[1] || m[2] || m[3]), p);
+    } else if (isGo(p)) {
+      const d = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+      for (const f of godirs.get(d) || []) add(f, p); // same package: siblings compile together
+      for (const m of t.matchAll(IMP_GO)) {
+        const specs = m[2] ? [m[2]] : [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+        for (const s of specs) for (const f of resolveGo(s) || []) add(f, p);
+      }
     } else {
       for (const m of t.matchAll(IMP_PY_FROM)) {
         const level = (m[1] || "").length;

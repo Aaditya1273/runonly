@@ -5,17 +5,18 @@ const path = require("path");
 
 const attr = (tag, name) => { const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag); return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">") : null; };
 
-/** Returns [{ suite, suiteFile, classname, file, name }] for every failed or errored testcase, inside a testsuite or bare (node --test). */
-function failures(xml) {
+/** Returns [{ suite, suiteFile, classname, file, name, time, failed }] for every testcase, inside a testsuite or bare (node --test). */
+function cases(xml) {
   const out = []; const stack = [];
   const A = String.raw`((?:[^>"]|"[^"]*")*?)`; // attributes: a literal ">" is legal inside a quoted value
   const re = new RegExp(String.raw`<testsuite\b${A}>|<\/testsuite>|<testcase\b${A}(\/>|>([\s\S]*?)<\/testcase>)`, "g");
   for (const m of xml.matchAll(re)) {
     if (m[0].startsWith("<testsuite")) { if (!m[1].trim().endsWith("/")) stack.push({ name: attr(m[1], "name"), file: attr(m[1], "file") }); }
     else if (m[0] === "</testsuite>") stack.pop();
-    else if (m[4] && /<(failure|error)\b/.test(m[4])) {
+    else {
       const s = stack[stack.length - 1] || {};
-      out.push({ suite: s.name, suiteFile: s.file, classname: attr(m[2], "classname"), file: attr(m[2], "file"), name: attr(m[2], "name") });
+      out.push({ suite: s.name, suiteFile: s.file, classname: attr(m[2], "classname"), file: attr(m[2], "file"), name: attr(m[2], "name"),
+        time: Number(attr(m[2], "time")) || 0, failed: Boolean(m[4] && /<(failure|error)\b/.test(m[4])) });
     }
   }
   return out;
@@ -63,4 +64,6 @@ function findReports(target) {
   return out;
 }
 
-module.exports = { failures, toFile, findReports };
+const failures = (xml) => cases(xml).filter((c) => c.failed);
+
+module.exports = { cases, failures, toFile, findReports };

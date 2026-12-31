@@ -104,6 +104,30 @@ test("record + comment: parity holds inside selection, breaks outside", () => {
   assert.match(comment(z), /No JUnit results/);
 });
 
+test("enforce mode: no parity claim, time saved from testcase times, data line round-trips", () => {
+  const { cases } = require("../src/junit");
+  const { parseDataLine } = require("../src/record");
+  const g = buildGraph(fixture());
+  const sel = select(g, ["packages/core/src/math.ts"]);
+  const xml = `<testsuites><testsuite name="packages/core/src/math.test.ts" time="2"><testcase name="a" time="1.5"/><testcase name="b" time="0.5"><failure/></testcase></testsuite><testsuite name="py/tests/test_calc.py"><testcase name="c" time="4"/></testsuite></testsuites>`;
+  const all = cases(xml);
+  assert.deepStrictEqual(all.map((c) => [c.failed, c.time]), [[false, 1.5], [true, 0.5], [false, 4]]);
+  const shadow = buildRecord({ changed: ["packages/core/src/math.ts"], sel, total: 5, seconds: { total: 6, selected: 2 }, failed: ["packages/core/src/math.test.ts"], reports: ["junit.xml"] });
+  assert.strictEqual(shadow.seconds_saved, 4);
+  assert.match(comment(shadow), /Test time saved \| 4.0 s of 6.0 s/);
+  const enf = buildRecord({ changed: ["packages/core/src/math.ts"], sel, total: 5, run: "enforce", seconds: { total: 2, selected: 2 }, failed: ["py/tests/test_calc.py"], reports: ["junit.xml"] });
+  assert.deepStrictEqual(enf.missed, [], "enforce mode cannot claim a miss: the skipped files never ran");
+  assert.strictEqual(enf.seconds_saved, null);
+  const body = comment(enf);
+  assert.match(body, /enforce mode/); assert.match(body, /\| Ran \| \*\*2\*\*/); assert.doesNotMatch(body, /Parity/);
+  const d = parseDataLine(body);
+  assert.deepStrictEqual([d.run, d.mode, d.sel, d.total, d.sec, d.failed, d.missed, d.digest], ["enforce", "select", 2, 5, 2, 1, 0, enf.digest.slice(0, 16)]);
+  assert.strictEqual(parseDataLine("no data here"), null);
+  const { testArgs } = require("../src/main");
+  assert.strictEqual(testArgs(["a/b_test.go", "a/c_test.go", "d/e_test.go", "x.test.ts"]), "./a ./d x.test.ts", "go test takes package directories");
+  assert.strictEqual(testArgs(["src/a.test.ts"]), "src/a.test.ts");
+});
+
 test("changedFiles: diff between two commits", () => {
   const d = fixture();
   const sh = (c) => execSync(c, { cwd: d, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
@@ -111,4 +135,25 @@ test("changedFiles: diff between two commits", () => {
   fs.appendFileSync(path.join(d, "src/orphan.ts"), "\n// x");
   sh("git commit -qam change");
   assert.deepStrictEqual(changedFiles(d, "HEAD~1", "HEAD"), ["src/orphan.ts"]);
+});
+
+test("go: package-level graph from go.mod imports, _test.go files, go.sum forces full", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "sel-go-"));
+  const w = (p, s) => { fs.mkdirSync(path.join(d, path.dirname(p)), { recursive: true }); fs.writeFileSync(path.join(d, p), s); };
+  w("go.mod", "module example.com/app\n\ngo 1.22\n");
+  w("internal/math/add.go", "package math\n\nfunc Add(a, b int) int { return a + b }\n");
+  w("internal/math/mul.go", "package math\n\nfunc Mul(a, b int) int { return a * b }\n");
+  w("internal/math/add_test.go", "package math\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {}\n");
+  w("cmd/app/main.go", "package main\n\nimport (\n\t\"fmt\"\n\tm \"example.com/app/internal/math\"\n)\n\nfunc main() { fmt.Println(m.Add(1, 2)) }\n");
+  w("cmd/app/main_test.go", "package main_test\n\nimport \"testing\"\n\nfunc TestMain(t *testing.T) {}\n");
+  w("pkg/other/other_test.go", "package other\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n");
+  w("pkg/other/testdata/x.go", "package ignored\n");
+  const g = buildGraph(d);
+  assert.strictEqual(g.tests.length, 3);
+  assert.ok(!g.files.includes("pkg/other/testdata/x.go"));
+  assert.ok(g.rev.get("internal/math/add.go").has("cmd/app/main.go"));
+  let s = select(g, ["internal/math/mul.go"]);
+  assert.deepStrictEqual(s.selected.sort(), ["cmd/app/main_test.go", "internal/math/add_test.go"]);
+  s = select(g, ["go.sum"]);
+  assert.strictEqual(s.mode, "full");
 });

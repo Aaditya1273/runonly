@@ -13,6 +13,9 @@ inputs:
   comment:
     description: Post the PR comment ("true"/"false").
     default: "true"
+  mode:
+    description: shadow (default, nothing is skipped) or enforce (the test command receives the selection through the `args` output).
+    default: shadow
 outputs:
   mode:
     description: select, full, or none
@@ -22,6 +25,10 @@ outputs:
     description: number of test files in the repo
   files:
     description: space-separated test files the selection would run
+  args:
+    description: in enforce mode, the test files to pass to the test command; empty means run everything
+  skip:
+    description: "true" in enforce mode when no code changed and the test step can be skipped
 runs:
   using: node20
   main: src/main.js
