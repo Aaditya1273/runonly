@@ -28,7 +28,7 @@ outputs:
   args:
     description: in enforce mode, the test files to pass to the test command; empty means run everything
   skip:
-    description: "true" in enforce mode when no code changed and the test step can be skipped
+    description: true (as a string) in enforce mode when no code changed and the test step can be skipped
 runs:
   using: node20
   main: src/main.js

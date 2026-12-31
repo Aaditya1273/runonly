@@ -1,6 +1,6 @@
 {
   "name": "runonly",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Run only the tests a pull request can break. Shadow mode first: the full suite still runs, the PR comment shows what would have run and whether any failure fell outside it.",
   "license": "MIT",
