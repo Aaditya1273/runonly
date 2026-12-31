@@ -161,7 +161,7 @@ function buildGraph(root) {
     }
   }
   const tests = files.filter((p) => TEST.test(p));
-  return { files, fileset, rev, tests, testset: new Set(tests), pkgdirs: [...pkgdirs, ...godirs.keys()].filter(Boolean) };
+  return { files, fileset, rev, tests, testset: new Set(tests), pkgdirs: [...pkgdirs, ...godirs.keys(), ...pyroots].filter(Boolean) };
 }
 
 /** The nearest package directory above `file` (a dir with package.json, or a Go package dir), or null at the repo root. */

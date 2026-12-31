@@ -144,6 +144,9 @@ test("python manifest roots and the package fallback for unreached files", () =>
   assert.ok(g.rev.get("python_modules/dag/dag/core.py")?.has("python_modules/dag/dag_tests/test_core.py"), "manifest dir is an import root");
   let sel = select(g, ["python_modules/dag/dag/core.py"]);
   assert.deepStrictEqual([sel.selected, sel.unreached], [["python_modules/dag/dag_tests/test_core.py"], []]);
+  w("python_modules/dag/dag/orphan.py", "y = 2"); // no test imports it: the manifest dir is its package, so its tests run
+  sel = select(buildGraph(d), ["python_modules/dag/dag/orphan.py"]);
+  assert.deepStrictEqual([sel.selected, sel.unreached], [["python_modules/dag/dag_tests/test_core.py"], []], "python package fallback");
   sel = select(g, ["packages/lonely/src/helper.ts"]);
   assert.deepStrictEqual([sel.selected, sel.fallback, sel.unreached, sel.zero], [["packages/lonely/src/other.test.ts"], ["packages/lonely/src/other.test.ts"], [], false], "whole package runs, nothing stays unreached");
   // a root-level orphan plus a changed test file: the orphan stays unreached and enforce mode runs everything
