@@ -128,6 +128,37 @@ test("enforce mode: no parity claim, time saved from testcase times, data line r
   assert.strictEqual(testArgs(["src/a.test.ts"]), "src/a.test.ts");
 });
 
+test("python manifest roots and the package fallback for unreached files", () => {
+  const d = fixture();
+  const w = (f, t) => { fs.mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+  // dagster-style layout: python_modules/<pkg>/<pkg>/mod.py imported as `pkg.mod` from a sibling package
+  w("python_modules/dag/pyproject.toml", "[project]\nname='dag'");
+  w("python_modules/dag/dag/core.py", "x = 1");
+  w("python_modules/dag/dag_tests/test_core.py", "from dag.core import x");
+  // a workspace package whose source no test imports: the package's own tests are the fallback
+  w("packages/lonely/package.json", '{"name":"@acme/lonely"}');
+  w("packages/lonely/src/helper.ts", "export const h = 1;");
+  w("packages/lonely/src/other.ts", "export const o = 2;");
+  w("packages/lonely/src/other.test.ts", 'import { o } from "./other";');
+  const g = buildGraph(d);
+  assert.ok(g.rev.get("python_modules/dag/dag/core.py")?.has("python_modules/dag/dag_tests/test_core.py"), "manifest dir is an import root");
+  let sel = select(g, ["python_modules/dag/dag/core.py"]);
+  assert.deepStrictEqual([sel.selected, sel.unreached], [["python_modules/dag/dag_tests/test_core.py"], []]);
+  sel = select(g, ["packages/lonely/src/helper.ts"]);
+  assert.deepStrictEqual([sel.selected, sel.fallback, sel.unreached, sel.zero], [["packages/lonely/src/other.test.ts"], ["packages/lonely/src/other.test.ts"], [], false], "whole package runs, nothing stays unreached");
+  // a root-level orphan plus a changed test file: the orphan stays unreached and enforce mode runs everything
+  sel = select(g, ["src/orphan.ts", "packages/core/src/math.test.ts"]);
+  assert.deepStrictEqual(sel.unreached, ["src/orphan.ts"]);
+  assert.equal(sel.zero, false, "a test file was selected, so not zero: the unreached list is the alarm");
+  const { testArgs } = require("../src/main");
+  const args = sel.mode === "select" && !sel.zero && !sel.unreached.length ? testArgs(sel.selected) : "";
+  assert.equal(args, "", "enforce falls back to the full suite while any code file is unreached");
+  const rec = buildRecord({ changed: ["src/orphan.ts", "packages/core/src/math.test.ts"], sel, total: 7, run: "enforce", failed: [], reports: ["j.xml"] });
+  assert.match(comment(rec), /\*\*No test reaches:\*\* src\/orphan.ts. The full suite ran, to be safe./);
+  const fb = buildRecord({ changed: ["packages/lonely/src/helper.ts"], sel: select(g, ["packages/lonely/src/helper.ts"]), total: 7, failed: [], reports: [] });
+  assert.match(comment(fb), /1 test file added because a changed file has no test importing it: the whole package runs/);
+});
+
 test("changedFiles: diff between two commits", () => {
   const d = fixture();
   const sh = (c) => execSync(c, { cwd: d, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });

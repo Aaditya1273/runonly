@@ -32,6 +32,7 @@ function walk(root) {
   const pkgmap = new Map(); // workspace package name -> dir
   const pkgdirs = new Set();
   const gomods = []; // [module path, dir], longest path first
+  const pyroots = new Set([""]); // dirs a Python import path can start from: the repo, package manifests, src-style dirs
   (function rec(dir) {
     const rel = path.relative(root, dir).split(path.sep).join("/");
     if (rel && SKIP.test(rel + "/")) return;
@@ -44,6 +45,7 @@ function walk(root) {
         if (n) pkgmap.set(n, rel);
       } catch { /* unreadable manifest: still a package dir */ }
     }
+    if (ents.some((e) => e.name === "pyproject.toml" || e.name === "setup.py" || e.name === "setup.cfg")) pyroots.add(rel);
     if (ents.some((e) => e.name === "go.mod")) {
       const m = /^module\s+(\S+)/m.exec(fs.readFileSync(path.join(dir, "go.mod"), "utf8"));
       if (m) gomods.push([m[1], rel]);
@@ -55,13 +57,12 @@ function walk(root) {
     }
   })(root);
   gomods.sort((a, b) => b[0].length - a[0].length);
-  return { files, pkgmap, pkgdirs, gomods };
+  return { files, pkgmap, pkgdirs, gomods, pyroots };
 }
 
 function buildGraph(root) {
-  const { files, pkgmap, pkgdirs, gomods } = walk(root);
+  const { files, pkgmap, pkgdirs, gomods, pyroots } = walk(root);
   const fileset = new Set(files);
-  const pyroots = new Set([""]);
   for (const p of files) {
     if (!p.endsWith(".py")) continue;
     const parts = p.split("/");
@@ -160,7 +161,17 @@ function buildGraph(root) {
     }
   }
   const tests = files.filter((p) => TEST.test(p));
-  return { files, fileset, rev, tests, testset: new Set(tests) };
+  return { files, fileset, rev, tests, testset: new Set(tests), pkgdirs: [...pkgdirs, ...godirs.keys()].filter(Boolean) };
+}
+
+/** The nearest package directory above `file` (a dir with package.json, or a Go package dir), or null at the repo root. */
+function packageOf(graph, file) {
+  let d = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+  while (d) {
+    if (graph.pkgdirs.includes(d)) return d;
+    d = d.includes("/") ? d.slice(0, d.lastIndexOf("/")) : "";
+  }
+  return null;
 }
 
 /**
@@ -178,9 +189,17 @@ function select(graph, changed) {
     const x = stack.pop();
     for (const y of graph.rev.get(x) || []) if (!seen.has(y)) { seen.add(y); stack.push(y); }
   }
-  const selected = graph.tests.filter((t) => seen.has(t));
-  const unreached = code.filter((c) => !graph.testset.has(c) && ![...seen].some((s) => graph.testset.has(s) && reaches(graph, c, s)));
-  return { mode: "select", reason: [], selected, zero: selected.length === 0, code, unreached };
+  let unreached = code.filter((c) => !graph.testset.has(c) && ![...seen].some((s) => graph.testset.has(s) && reaches(graph, c, s)));
+  // A source file no test imports: run every test of its package (what turbo/nx would do). Still unreached when it has no package, or the package has no tests.
+  const fallback = new Set();
+  unreached = unreached.filter((c) => {
+    const pkg = packageOf(graph, c);
+    const own = pkg ? graph.tests.filter((t) => t.startsWith(pkg + "/")) : [];
+    for (const t of own) fallback.add(t);
+    return own.length === 0;
+  });
+  const selected = graph.tests.filter((t) => seen.has(t) || fallback.has(t));
+  return { mode: "select", reason: [], selected, zero: selected.length === 0, code, unreached, fallback: [...fallback].filter((t) => !seen.has(t)) };
 }
 
 // ponytail: per-file reachability recomputed for the "unreached" list; fine for PR-sized change sets.
@@ -194,4 +213,4 @@ function reaches(graph, from, to) {
   return false;
 }
 
-module.exports = { buildGraph, select, TEST, GLOBAL };
+module.exports = { buildGraph, select, packageOf, TEST, GLOBAL };

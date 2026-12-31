@@ -28,7 +28,7 @@ Then one of:
 
 - **Parity holds.** Every failing test file was inside the selection.
 - **Parity broken:** names the failing files the selection would have skipped, and says what that means: no import path leads to them from the diff, so either a flaky test or a dependency the graph cannot see. A file that also fails on the base branch is a flake.
-- **No test reaches this change.** The diff touches code no test file imports.
+- **No test reaches this change** (or **No test reaches:** named files). The diff touches code no test file imports, even after the package fallback. In enforce mode the full suite runs for it.
 - **Full run kept:** a lockfile, CI config, or test config changed, so everything runs.
 
 In shadow mode the comment also shows the test time the skipped files took, from the JUnit timings. Each comment ends with a record digest, the sha256 of the selection record saved as `agentmd-select-record.json` in the runner temp dir, and carries a one-line machine-readable copy of the record so the app can meter savings without any call from the runner.
@@ -46,7 +46,7 @@ When two weeks of shadow comments show parity holding, the app opens a second pu
     run: npm test -- ${{ steps.select.outputs.args }}
 ```
 
-`args` is the selected test files, or empty when everything must run (a global file changed, or no test reaches the change, which runs the full suite to be safe). `skip` is `true` only when no code changed. A failure in the action never fails your job: no outputs means a full run.
+`args` is the selected test files, or empty when everything must run (a global file changed, or a changed code file that no test reaches, which runs the full suite to be safe). A changed file inside a workspace package that no test imports runs that package's whole test set first, the way turbo or nx would; only a file with no package, or a package with no tests, forces the full suite. `skip` is `true` only when no code changed. A failure in the action never fails your job: no outputs means a full run.
 
 In enforce mode the comment shows what ran, what was skipped, and the test time; the time saved is measured against the shadow-mode baseline on your dashboard. Outputs, for teams that wire it by hand: `mode` (select, full, none), `count`, `total`, `files`, `args`, `skip`. vitest, jest, pytest and `node --test` all take a file list; `npm test` needs the `--`.
 
@@ -56,7 +56,7 @@ Changes to lockfiles, `package.json`, `pyproject.toml`, tsconfig, vitest/jest co
 
 ## Supported today
 
-JavaScript and TypeScript (workspaces via package names, `@/` and `~/` aliases, baseUrl-style `src/` imports), Python (packages and `from pkg import sub`) and Go (package-level: a `_test.go` file runs when its package or any package it imports changed; `go.mod`, `go.sum`, `go.work` force a full run). JS/TS/Python selection is file-level: a test file runs whole or not at all.
+JavaScript and TypeScript (workspaces via package names, `@/` and `~/` aliases, baseUrl-style `src/` imports), Python (packages and `from pkg import sub`; any directory with `pyproject.toml`, `setup.py` or `setup.cfg` is an import root, so `python_modules/<pkg>/<pkg>` layouts resolve) and Go (package-level: a `_test.go` file runs when its package or any package it imports changed; `go.mod`, `go.sum`, `go.work` force a full run). JS/TS/Python selection is file-level: a test file runs whole or not at all.
 
 ## Price
 

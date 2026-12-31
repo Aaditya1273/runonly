@@ -17,7 +17,7 @@ function buildRecord({ repo, pr, base, head, changed, sel, total, run = "shadow"
     version: 2, repo, pr, base, head, at: new Date().toISOString(), run,
     mode: sel.mode, reason: sel.reason, changed, code: sel.code,
     total_tests: total, selected_count: sel.selected.length, selected: sel.selected,
-    zero: sel.zero, unreached: sel.unreached || [],
+    zero: sel.zero, unreached: sel.unreached || [], fallback: sel.fallback || [],
     reports: reports || [], failed: failedFiles, missed, unmatched: unmatched || [],
     seconds_total: +sec.total.toFixed(3), seconds_selected: +sec.selected.toFixed(3),
     // shadow: the time the skipped files took in this very run. enforce: only the selection ran, so the saving comes from the shadow baseline.
@@ -55,7 +55,8 @@ function comment(rec) {
   if (rec.mode === "full") L.push(`Full run kept: ${rec.reason.join(", ")} changed. Every test can be affected.`);
   if (rec.mode === "none") L.push(enforce ? "No code changed. No test can be affected, so the test step was skipped." : "No code changed. No test can be affected.");
   if (rec.zero) L.push(`**No test reaches this change.** ${rec.code.join(", ")}${enforce ? " The full suite ran, to be safe." : ""}`);
-  else if (rec.unreached.length) L.push(`No test reaches: ${rec.unreached.join(", ")}`);
+  else if (rec.unreached.length) L.push(`**No test reaches:** ${rec.unreached.join(", ")}.${enforce ? " The full suite ran, to be safe." : " In enforce mode the full suite runs for this."}`);
+  if (rec.fallback.length) L.push(`${rec.fallback.length} test file${rec.fallback.length > 1 ? "s" : ""} added because a changed file has no test importing it: the whole package runs.`);
   L.push("");
   if (!rec.reports.length) L.push("No JUnit results found, so parity could not be checked. Add a JUnit reporter (vitest `--reporter=junit`, jest-junit, pytest `--junitxml`).");
   else if (enforce) L.push(rec.failed.length ? `${rec.failed.length} failing test file${rec.failed.length > 1 ? "s" : ""}: ${rec.failed.join(", ")}` : "No failing test files.");

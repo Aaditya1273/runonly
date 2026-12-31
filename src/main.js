@@ -35,7 +35,8 @@ function main(env = process.env) {
   out("mode", sel.mode, env); out("count", String(sel.selected.length), env); out("total", String(graph.tests.length), env);
   out("files", sel.selected.join(" "), env);
   // Enforce mode: the test command gets the selection as arguments; empty means run everything (full mode, or a change no test reaches).
-  out("args", enforce && sel.mode === "select" ? testArgs(sel.selected) : "", env);
+  // Enforce: a code file no test reaches (even after the package fallback) means the full suite, whatever else the PR touched.
+  out("args", enforce && sel.mode === "select" && !sel.zero && !sel.unreached.length ? testArgs(sel.selected) : "", env);
   out("skip", enforce && sel.mode === "none" ? "true" : "false", env);
   const line = sel.mode === "full" ? `full run: ${sel.reason.join(", ")} changed` : `${sel.selected.length} of ${graph.tests.length} test files can be affected by ${changed.length} changed files`;
   console.log(`agentmd-select: ${line}${sel.zero ? " · NO TEST REACHES THIS CHANGE" : ""}`);
