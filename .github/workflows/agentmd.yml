@@ -1,0 +1,17 @@
+# Added by Agent.md Autopilot. Checks every file your AI agents read, fails a pull request that
+# changes what they read or run without updating agentmd.lock, and fails one that leaves a written
+# "never" rule unenforced for an agent this repo configures. No key, no model, nothing leaves the runner.
+name: agentmd
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  agentmd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npx --yes activate-agentmd lint
+      - run: npx --yes activate-agentmd lock --check
+      - run: npx --yes activate-agentmd enforce --check
