@@ -16,4 +16,4 @@ jobs:
           node-version: 20
       - uses: runonly/runonly@v1
         id: select
-      - run: npm test
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-runonly.xml test/*.test.js
