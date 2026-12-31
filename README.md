@@ -11,7 +11,7 @@ Install the GitHub App. It opens a pull request on your repo that adds one step 
 The step the app adds:
 
 ```yaml
-  - uses: Aaditya1273/runonly@v1
+  - uses: runonly/runonly@v1
     id: select
   # your existing test step follows, unchanged, writing JUnit XML
 ```
